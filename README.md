@@ -1,1 +1,1 @@
-# AnalizatorvSzeregów Czasowych
+# Analizator Szeregów Czasowych
