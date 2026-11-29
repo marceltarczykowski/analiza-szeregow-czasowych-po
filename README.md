@@ -1,0 +1,1 @@
+# AnalizatorvSzeregów Czasowych
