@@ -256,7 +256,7 @@ class OknoAplikacji(tk.Tk):
 
             MenedzerPlikow.eksportuj_wyniki_json("wynik_szeregu.json", wyniki)
 
-            pierwszy = wyniki[2]
+            pierwszy = wyniki[0]
             self.pole_raportu.delete("1.0", tk.END)
             self.pole_raportu.insert(
                 tk.END,

@@ -1,11 +1,29 @@
 import csv
 import json
+import math
 import os
 from model.szereg_czasowy import PunktCzasowy, SzeregCzasowy
 from wyjatki.bledy_szeregu import BlednySzeregCzasowyError
 
 
 class MenedzerPlikow:
+    @staticmethod
+    def _parsuj_wartosc(surowa) -> float | None:
+        if surowa is None or isinstance(surowa, bool):
+            return None
+        if isinstance(surowa, (int, float)):
+            wartosc = float(surowa)
+            return wartosc if math.isfinite(wartosc) else None
+
+        tekst = str(surowa).strip()
+        if tekst == "" or tekst.lower() in ("null", "nan", "brak"):
+            return None
+        try:
+            wartosc = float(tekst.replace(",", "."))
+            return wartosc if math.isfinite(wartosc) else None
+        except ValueError:
+            return None  # traktujemy błędny wpis jako brak do wyczyszczenia
+
     @staticmethod
     def wczytaj_szeregi(sciezka: str) -> list[SzeregCzasowy]:
         if not os.path.exists(sciezka):
@@ -33,37 +51,40 @@ class MenedzerPlikow:
                     continue
                 czas = wiersz[0].strip()
                 for idx, nazwa_kolumny in enumerate(naglowki[1:], start=1):
-                    surowa_wartosc = wiersz[idx].strip() if idx < len(wiersz) else ""
-                    if surowa_wartosc == "" or surowa_wartosc.lower() in ("null", "nan", "brak"):
-                        wartosc = None
-                    else:
-                        try:
-                            wartosc = float(surowa_wartosc.replace(",", "."))
-                        except ValueError:
-                            wartosc = None  # traktujemy błędny wpis jako brak do wyczyszczenia
+                    surowa_wartosc = wiersz[idx] if idx < len(wiersz) else ""
+                    wartosc = MenedzerPlikow._parsuj_wartosc(surowa_wartosc)
                     kolumny_punktow[nazwa_kolumny].append(PunktCzasowy(czas, wartosc))
 
             return [SzeregCzasowy(nazwa, punkty) for nazwa, punkty in kolumny_punktow.items()]
 
     @staticmethod
     def _wczytaj_json(sciezka: str) -> list[SzeregCzasowy]:
-        with open(sciezka, mode="r", encoding="utf-8") as plik:
-            dane = json.load(plik)
+        try:
+            with open(sciezka, mode="r", encoding="utf-8") as plik:
+                dane = json.load(plik)
+        except json.JSONDecodeError as e:
+            raise BlednySzeregCzasowyError("Plik JSON ma niepoprawną składnię.") from e
 
-        if not isinstance(dane, list) or len(dane) == 0:
-            raise BlednySzeregCzasowyError("Plik JSON musi zawierać listę obiektów z polami 'czas' i 'wartosc'.")
+        if not isinstance(dane, list) or len(dane) == 0 or not isinstance(dane[0], dict):
+            raise BlednySzeregCzasowyError("Plik JSON musi zawierać niepustą listę obiektów.")
 
-        punkty = []
+        klucze = list(dane[0].keys())
+        if len(klucze) < 2:
+            raise BlednySzeregCzasowyError("Obiekty JSON muszą mieć pole czasu oraz co najmniej jedno pole wartości.")
+
+        klucz_czasu = "czas" if "czas" in klucze else klucze[0]
+        klucze_wartosci = [k for k in klucze if k != klucz_czasu]
+        kolumny_punktow = {nazwa: [] for nazwa in klucze_wartosci}
+
         for element in dane:
-            czas = str(element.get("czas", ""))
-            surowa = element.get("wartosc", None)
-            try:
-                wartosc = float(surowa) if surowa is not None else None
-            except (ValueError, TypeError):
-                wartosc = None
-            punkty.append(PunktCzasowy(czas, wartosc))
+            if not isinstance(element, dict):
+                raise BlednySzeregCzasowyError("Wszystkie elementy w pliku JSON muszą być obiektami.")
+            czas = str(element.get(klucz_czasu, "")).strip()
+            for nazwa in klucze_wartosci:
+                wartosc = MenedzerPlikow._parsuj_wartosc(element.get(nazwa))
+                kolumny_punktow[nazwa].append(PunktCzasowy(czas, wartosc))
 
-        return [SzeregCzasowy("Szereg_JSON", punkty)]
+        return [SzeregCzasowy(nazwa, punkty) for nazwa, punkty in kolumny_punktow.items()]
 
     @staticmethod
     def eksportuj_wyniki_json(sciezka: str, wyniki: list[dict]):
